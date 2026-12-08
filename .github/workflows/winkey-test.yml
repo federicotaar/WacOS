@@ -18,7 +18,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: 2f75fd1
+          ref: 2f75fd1ab922c45bfe64159838ed1c240bec531c
           fetch-depth: 0
           path: before-src
 
