@@ -2895,6 +2895,8 @@ pub fn focus_wallpaper_desktop() -> HWND {
     }
     host
 }
+/// a mesa não fecha com o Win (ver win_painel)
+fn sem_fechar() {}
 unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
     if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
         // o menu do shell (enviado para, novo...) precisa das mensagens do dono
@@ -3190,6 +3192,15 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             } else {
                 background_menu(h, sp);
             }
+            return LRESULT(0);
+        }
+        // o clique no vazio da mesa põe a mesa em foco e, com ela na frente, o gancho do teclado não vê o Win (como no
+        // Spotlight, Launchpad e Central): o Win ia inteiro para o Windows e abria o Iniciar junto com o Launchpad.
+        // Mesma saída dos painéis (win_painel): o gancho fica sabendo e a frente sai da mesa; a mesa não fecha nada
+        WM_KEYDOWN | WM_SYSKEYDOWN if crate::win_painel::tecla(h, wp.0 as u16, sem_fechar) => {
+            return LRESULT(0);
+        }
+        WM_TIMER if crate::win_painel::timer(h, wp.0) => {
             return LRESULT(0);
         }
         WM_KEYDOWN => {
