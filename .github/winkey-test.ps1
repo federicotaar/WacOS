@@ -106,7 +106,14 @@ function Run-Variant($name, $exe) {
   $sum = @()
   $sum += "screen: $([WinTest]::SW())x$([WinTest]::SH())"
   $p = Start-Process "$dir\wacos-shell.exe" -WorkingDirectory $dir -PassThru
-  $lp = Wait-Class 'ShellLaunchpad' 30
+  Start-Sleep 8
+  $sum += "shell process exited = $($p.HasExited)"
+  if ($p.HasExited) { $sum += "shell exit code = $($p.ExitCode)" }
+  $sum += "dir listing: " + ((Get-ChildItem $dir -Force | ForEach-Object { $_.Name }) -join ', ')
+  $sum += "wacos processes: " + ((Get-Process | Where-Object { $_.ProcessName -like 'wacos*' -or $_.ProcessName -like 'Wac*' } | ForEach-Object { "$($_.ProcessName)#$($_.Id)" }) -join ', ')
+  $evt = Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2; StartTime=(Get-Date).AddMinutes(-3)} -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message.Split("`n")[0] }
+  if ($evt) { $sum += "app errors: " + ($evt -join ' || ') }
+  $lp = Wait-Class 'ShellLaunchpad' 20
   $sum += "startup: ShellLaunchpad window present = $($lp -ne [IntPtr]::Zero)"
   Start-Sleep 6
   [WinTest]::Dump("$Out\$name-windows-0-initial.txt")
