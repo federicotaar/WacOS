@@ -136,6 +136,37 @@ static HOST: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::ne
 fn menu_glass_on() -> bool {
     backdrop::liquid() && shell::setting("menu_vidro", "0") == "1"
 }
+/// a luminancia (0-1) do que esta atras de um retangulo da tela, -1 se nao deu para ler (como mede_fundo do Spotlight)
+fn lum_atras(r: &RECT) -> f32 {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w <= 0 || h <= 0 {
+        return -1.0;
+    }
+    unsafe {
+        const BW: i32 = 24;
+        const BH: i32 = 16;
+        let sdc = GetDC(None);
+        let m = CreateCompatibleDC(sdc);
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: BW, biHeight: -BH, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        let mut lum = -1.0;
+        if let Ok(b) = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            if !bits.is_null() {
+                let o = SelectObject(m, b);
+                SetStretchBltMode(m, HALFTONE);
+                let _ = StretchBlt(m, 0, 0, BW, BH, sdc, r.left, r.top, w, h, SRCCOPY);
+                let _ = GdiFlush();
+                let px = std::slice::from_raw_parts(bits as *const u8, (BW * BH * 4) as usize);
+                lum = (px.chunks_exact(4).map(|p| (0.0722 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.2126 * p[2] as f64) / 255.0).sum::<f64>() / (BW * BH) as f64) as f32;
+                SelectObject(m, o);
+            }
+            let _ = DeleteObject(b);
+        }
+        let _ = DeleteDC(m);
+        ReleaseDC(None, sdc);
+        lum
+    }
+}
 fn clear_menu_tint(dark: bool) -> Cor {
     if dark {
         col(0.10, 0.10, 0.11, 0.24)
@@ -945,7 +976,9 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
             // bem fosco e com tinta firme: o texto não pode disputar com o que está atrás
             let pcs = [backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: menu_r() * l.scale, ..Default::default() }];
             if menu_glass_on() {
-                backdrop::set_pieces(l.back, wpx as f32, hpx as f32, &pcs, clear_menu_tint(dark), 4.0);
+                // a tinta pelo que esta atras: vidro claro sobre fundo escuro sai estourado (Discord: "bloom" no menu de contexto)
+                let lum = lum_atras(&RECT { left: x, top: y, right: x + wpx, bottom: y + hpx });
+                backdrop::set_pieces(l.back, wpx as f32, hpx as f32, &pcs, clear_menu_tint(if lum < 0.0 { dark } else { lum < 0.5 }), 4.0);
             } else {
                 backdrop::set_pieces(l.back, wpx as f32, hpx as f32, &pcs, if dark { col(0.13, 0.13, 0.14, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) }, 18.0);
             }
@@ -1332,7 +1365,8 @@ pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
         }
         let nc: u32 = 1;
         let _ = DwmSetWindowAttribute(v.back, DWMWINDOWATTRIBUTE(33), &nc as *const _ as *const _, 4); // sem o canto do DWM
-        backdrop::set_pieces(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark), 4.0);
+        let lum = lum_atras(&r);
+        backdrop::set_pieces(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(if lum < 0.0 { v.dark } else { lum < 0.5 }), 4.0);
         let _ = SetWindowPos(v.back, menu, r.left, r.top, v.w, v.h, SWP_NOACTIVATE | SWP_SHOWWINDOW); // logo atrás do menu
         st.mv.insert(k, v);
         if st.mv_timer == 0 {
