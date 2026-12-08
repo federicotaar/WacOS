@@ -42,7 +42,7 @@ jobs:
 
       - name: Run the Win key test on the runner desktop
         shell: powershell
-        run: .github\winkey-test.ps1 -AfterExe rust-teste\target\debug\wacos-shell.exe -BeforeExe before-src\rust-teste\target\debug\wacos-shell.exe -Out evidence
+        run: .github\winkey-test.ps1 -AfterExe rust-teste\target\debug\WacOSShell.exe -BeforeExe before-src\rust-teste\target\debug\WacOSShell.exe -Out evidence
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -10,6 +10,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Out
 )
 $ErrorActionPreference = 'Continue'
+$ErrorActionPreference = "Stop"
 $AfterExe = (Resolve-Path $AfterExe).Path
 $BeforeExe = (Resolve-Path $BeforeExe).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -102,10 +103,10 @@ function Wait-Class($cls, $sec) {
 function Run-Variant($name, $exe) {
   $dir = "C:\wtest-$name"
   New-Item -ItemType Directory -Force $dir | Out-Null
-  Copy-Item $exe "$dir\wacos-shell.exe"
+  Copy-Item $exe "$dir\WacOSShell.exe"
   $sum = @()
   $sum += "screen: $([WinTest]::SW())x$([WinTest]::SH())"
-  $p = Start-Process "$dir\wacos-shell.exe" -WorkingDirectory $dir -PassThru
+  $p = Start-Process "$dir\WacOSShell.exe" -WorkingDirectory $dir -PassThru
   Start-Sleep 8
   $sum += "shell process exited = $($p.HasExited)"
   if ($p.HasExited) { $sum += "shell exit code = $($p.ExitCode)" }
@@ -156,11 +157,12 @@ function Run-Variant($name, $exe) {
   $sum += "B second press: ShellLaunchpad visible = $([WinTest]::Vis([WinTest]::Find('ShellLaunchpad')))"
 
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-  Get-Process wacos-shell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-Process WacOSShell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep 2
   if (Test-Path "$dir\shell.log") { Copy-Item "$dir\shell.log" "$Out\$name-shell.log" }
   $sum | Set-Content "$Out\$name-summary.txt"
 }
 
-Run-Variant 'before' $BeforeExe
+$ErrorActionPreference = "Continue"
+Run-Variant "before" $BeforeExe
 Run-Variant 'after' $AfterExe
