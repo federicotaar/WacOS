@@ -1,0 +1,51 @@
+# Win key test: builds the shell before the fix (upstream 2f75fd1) and after (this branch),
+# runs each build on the runner's interactive desktop, injects a lone Windows key press with
+# SendInput (control: Notepad in front; bug case: shell desktop clicked first), and uploads
+# screenshots, window dumps and shell.log as evidence. Runs on pushes to this branch.
+name: winkey-test
+
+on:
+  push:
+    branches: [winkey-fix]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f75fd1
+          fetch-depth: 0
+          path: before-src
+
+      # Same build-only workaround as branch commit e0bc1b0: the Arabic table only exists in
+      # rust-teste/comum/idioma/, and comum/build.rs reads ../../src/comum/idioma_<l>.inc.
+      - name: Before-build workaround (empty idioma_ar.inc, build only)
+        shell: pwsh
+        run: New-Item -Force before-src/src/comum/idioma_ar.inc | Out-Null
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build after (winkey-fix)
+        shell: pwsh
+        working-directory: rust-teste
+        run: cargo build -p wacos-shell
+
+      - name: Build before (upstream 2f75fd1)
+        shell: pwsh
+        working-directory: before-src/rust-teste
+        run: cargo build -p wacos-shell
+
+      - name: Run the Win key test on the runner desktop
+        shell: powershell
+        run: .github\winkey-test.ps1 -AfterExe rust-teste\target\debug\wacos-shell.exe -BeforeExe before-src\rust-teste\target\debug\wacos-shell.exe -Out evidence
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winkey-evidence
+          path: evidence
