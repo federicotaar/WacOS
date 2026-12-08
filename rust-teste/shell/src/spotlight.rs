@@ -4011,6 +4011,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            // um clique abre o app e o painel fecha; o segundo clique de quem clica duas vezes chega com o painel já
+            // fechando e não abre o app de novo
+            if !st.open {
+                return LRESULT(0);
+            }
             let p = lp_pt(l);
             if compact() && st.reveal {
                 // Tahoe: os círculos ao lado da cápsula
@@ -4289,7 +4294,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                 }
                 return LRESULT(0);
             }
-            if row_at(p) == i && st.press_was_sel {
+            // painel Apps: um clique abre o app, como no Mac (antes o primeiro clique só selecionava); arrastar para
+            // reordenar, segurar para editar e o modo de edição continuam antes disto e não abrem
+            if row_at(p) == i {
                 open_row(i, ctrl);
             }
             return LRESULT(0);
