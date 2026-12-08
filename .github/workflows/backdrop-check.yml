@@ -1,0 +1,18 @@
+# Compile check for the Apps panel one-click branch only: builds the shell crate on a Windows runner. Runs on pushes to this branch.
+name: backdrop-check
+
+on:
+  push:
+    branches: [backdrop-scale-test]
+  workflow_dispatch:
+
+jobs:
+  shell:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the shell crate
+        shell: pwsh
+        working-directory: rust-teste
+        run: cargo build -p wacos-shell
