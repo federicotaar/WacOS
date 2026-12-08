@@ -1148,11 +1148,6 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     let lock_msg = RegisterWindowMessageW(w!("ShellBloquearTela"));
     if lock_msg != 0 && m == lock_msg {
         match w_.0 {
-            9 => {
-                if phase() == LOCKED {
-                    unlock("teste");
-                }
-            }
             8 => {
                 // teste do chacoalho, sem senha
                 if phase() == LOCKED {
