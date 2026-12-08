@@ -473,6 +473,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 // o 2º toque do Win, o que fecha o Launchpad/Spotlight (build-65): o Win que descia para o Windows com o
                 // nosso painel na frente e o painel fechando no soltar abria também o Iniciar. Com o painel aberto, o Win
                 // inteiro fica com o Shell (o Windows não o vê, então não tem Iniciar para abrir)
+                win_marca_desceu();
                 let painel = crate::launchpad::is_open() || crate::spotlight::is_open();
                 *st = Kb { win_down: true, win_combo: mods(), win_vk: vk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, finder_held: st.finder_held, win_engolido: painel, win_segurado: !painel && mesa::is_desk_window(GetForegroundWindow()), ..Default::default() };
             }
@@ -493,13 +494,13 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let ja_fechou = GetTickCount().wrapping_sub(crate::shell::FECHADO_PELO_WIN.load(Ordering::Relaxed)) < 700;
                 let toque = k.time.wrapping_sub(st.win_at) <= 1000 || mesa::is_desk_window(GetForegroundWindow());
                 if !ja_fechou && !st.win_combo && toque {
-                    dispara_acao(crate::teclas::win_sozinha());
+                    dispara_win_sozinha();
                 }
                 return LRESULT(1);
             }
             if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
                 // sozinha: a ação escolhida em Ajustes > Teclado (padrão: Launchpad; issue #568 pediu o Spotlight)
-                dispara_acao(crate::teclas::win_sozinha());
+                dispara_win_sozinha();
             }
             // combinação que foi para o Windows (Win+V, Win+.): ele mesmo não abre o Iniciar (issue #27)
             if st.win_passed && !st.win_eaten {
@@ -792,6 +793,21 @@ fn dispara_acao(a: u8) {
         }
     }
 }
+/// a ação do Win sozinho já foi pedida neste aperto? (zera quando o Win desce: o gancho e o vigia do Raw Input marcam)
+static WIN_ACAO_FEITA: AtomicBool = AtomicBool::new(false);
+fn win_marca_desceu() {
+    WIN_ACAO_FEITA.store(false, Ordering::Relaxed);
+}
+/// a ação do Win sozinho, no máximo UMA vez por aperto. O gancho (soltar do Win), o vigia do Raw Input e o vigia do
+/// Iniciar (iniciar_evento) podem ver o mesmo aperto; launchpad::is_open() só vira true quando a thread da interface
+/// roda o toggle, então o teste dele não basta e a segunda chamada fechava o que a primeira abriu (ou abria os dois)
+fn dispara_win_sozinha() {
+    if WIN_ACAO_FEITA.swap(true, Ordering::Relaxed) {
+        log_fora("teclado: a ação do Win já foi feita neste aperto; ignorada".into());
+        return;
+    }
+    dispara_acao(crate::teclas::win_sozinha());
+}
 fn mods_agora() -> bool {
     down_now(VK_CONTROL) || down_now(VK_SHIFT) || down_now(VK_MENU)
 }
@@ -926,7 +942,7 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
     log_fora("teclado: o Iniciar/Pesquisa do Windows abriu com o Win; fechado".into());
     crate::spotlight::fecha_iniciar_windows();
     if !PAINEL_NO_WIN.load(Ordering::Relaxed) && !crate::launchpad::is_open() && !crate::spotlight::is_open() {
-        dispara_acao(crate::teclas::win_sozinha());
+        dispara_win_sozinha();
     }
 }
 unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
@@ -951,6 +967,7 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
         let e_win = kb.VKey == VK_LWIN.0 || kb.VKey == VK_RWIN.0;
         if e_win && !solta {
             if !WIN_SOZINHO.swap(true, Ordering::Relaxed) {
+                win_marca_desceu();
                 PAINEL_NO_WIN.store(crate::launchpad::is_open() || crate::spotlight::is_open(), Ordering::Relaxed);
             }
         } else if e_win && solta {
@@ -959,7 +976,7 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
                 // o Win que desceu numa janela nossa (win_na_janela) e nem o soltar passou pelo gancho (o gancho roda
                 // antes do Raw Input da mesma tecla e teria tirado o aviso): a ação do Win sozinho é feita daqui
                 if WIN_JANELA.swap(0, Ordering::Relaxed) != 0 && GetTickCount().wrapping_sub(WIN_JANELA_AT.load(Ordering::Relaxed)) <= 1500 {
-                    dispara_acao(crate::teclas::win_sozinha());
+                    dispara_win_sozinha();
                 }
             }
         } else if !solta {
