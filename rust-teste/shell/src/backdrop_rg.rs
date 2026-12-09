@@ -236,6 +236,13 @@ pub mod rg {
     pub fn sem_captura() -> bool {
         rg().sem_captura
     }
+    /// o papel de parede terminou de carregar: monta o fundo de novo. No arranque do PC a montagem podia sair
+    /// sem papel (fundo preto) e, com a mesa parada, nenhum quadro ou evento pedia outra montagem
+    pub fn papel_novo() {
+        ALL_DIRTY.store(true, Ordering::SeqCst);
+        CAP_DIRTY.store(true, Ordering::SeqCst);
+        post_frame(0);
+    }
     /// backdrop::restart (issue #140): as recusas guardadas saem junto, senão o vidro desistia de novo em 3 s
     pub fn reiniciar() {
         let r = rg();

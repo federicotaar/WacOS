@@ -735,6 +735,7 @@ fn load_wallpapers() {
         }
         m.wall = nb;
         invalidate(m);
+        crate::backdrop::rg::papel_novo(); // idem: o papel da mesa chegou depois da montagem
     }
     log!("mesa: papel de parede {} (estilo {}{})", wl.path, wl.style, if wl.tile { ", lado a lado" } else { "" });
     menubar::apply_theme(); // a barra (transparente no Tahoe) refaz a cor do texto
@@ -4601,6 +4602,7 @@ fn papel_do_windows(key: &mut usize) -> Option<(RECT, Option<(i32, i32, Vec<u8>)
                     (p.w, p.h) = (ww, hh);
                     p.ver += 1;
                     p.sinal = sinal;
+                    crate::backdrop::rg::papel_novo(); // o vidro real remonta o fundo com o papel novo
                 }
                 p.montando = false;
                 drop(p);
