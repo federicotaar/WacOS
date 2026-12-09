@@ -406,6 +406,8 @@ pub struct GpuSurface {
     pub h: i32,
     /// modo foto: onde a janela estaria (px de tela)
     pub foto_pos: (f32, f32),
+    /// geração do dispositivo em que a swap chain foi criada (muda quando o dispositivo é recriado)
+    pub ger: u32,
 }
 unsafe fn bind_back(s: &mut GpuSurface, dc: &ID2D1DeviceContext) {
     let Some(sw) = &s.swap else { return };
@@ -425,6 +427,15 @@ pub fn gpu_begin(s: &mut GpuSurface, w: i32, h: i32, scale: f32) -> Option<ID2D1
         }
         diag::quadro_comeca();
         let g = gpu_init()?;
+        let ger = GPU_GER.load(Ordering::Relaxed);
+        if s.ger != ger {
+            // o dispositivo foi recriado: a swap chain, o alvo e o bitmap pertencem ao morto
+            s.swap = None;
+            s.target = None;
+            s.visual = None;
+            s.back = None;
+            s.ger = ger;
+        }
         if s.swap.is_none() {
             let fac: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
             let d = DXGI_SWAP_CHAIN_DESC1 {
@@ -507,10 +518,44 @@ pub fn gpu_end_sujo(s: &mut GpuSurface, sujo: Option<RECT>) {
 }
 /// EndDraw + Present (sem esperar a tela: o ritmo vem do FrameClock)
 /// Dispositivo gráfico caído (D2DERR_RECREATE_TARGET 8899000C, dispositivo removido 887A0005, reiniciado 887A0007):
-/// sem tratamento, TODO EndDraw falha para sempre e a UI fica branca até reiniciar o Shell na mão. Aqui: depois de
-/// 30 quadros seguidos em erro, o Shell sai com o código de abort; o vigia da mesa vê a queda e abre ele de novo
-/// com o dispositivo novo (o mesmo caminho de um pânico). Um erro isolado só é anotado.
+/// sem tratamento, TODO EndDraw falha para sempre e a UI fica branca até reiniciar o Shell na mão. Aqui: no 3º
+/// quadro seguido em erro (e de novo no 10º) o dispositivo é recriado no processo e cada superfície refaz a sua
+/// swap chain no quadro seguinte (a geração GPU_GER avisa as que ficaram com o dispositivo morto). Se mesmo assim
+/// chegar a 30 seguidos, o Shell sai com o código de abort e o vigia da mesa abre ele de novo (o mesmo caminho de
+/// um pânico). Um erro isolado só é anotado.
 static GPU_FALHAS: AtomicU32 = AtomicU32::new(0);
+/// geração do dispositivo: gpu_recria aumenta; as superfícies com geração velha refazem a swap chain
+static GPU_GER: AtomicU32 = AtomicU32::new(0);
+/// O dispositivo novo sem passar pelo compartilhado do processo (comum::gpu: quem registrou primeiro ficou com o
+/// morto). Volta false se nem a placa da tela, nem o padrão, nem o WARP criaram: aí o abort continua valendo.
+fn gpu_recria() -> bool {
+    unsafe {
+        let mut d3d: Option<ID3D11Device> = None;
+        if let Some(ad) = adaptador_da_tela() {
+            let _ = D3D11CreateDevice(&ad, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None);
+        }
+        if d3d.is_none() {
+            let _ = D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None);
+        }
+        if d3d.is_none() {
+            let _ = D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None);
+        }
+        let Some(d3d) = d3d else { return false };
+        let Ok(dxgi) = d3d.cast::<IDXGIDevice>() else { return false };
+        if let Ok(mt) = d3d.cast::<ID3D11Multithread>() {
+            let _ = mt.SetMultithreadProtected(true);
+        }
+        let Ok(f1) = d2d().cast::<ID2D1Factory1>() else { return false };
+        let Ok(dev) = f1.CreateDevice(&dxgi) else { return false };
+        let Ok(dc) = dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) else { return false };
+        dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        let Ok(dcomp) = DCompositionCreateDevice(&dxgi) else { return false };
+        log!("GPU: dispositivo recriado ({})", nome_do_adaptador(&d3d));
+        *GPU.get() = Some(Gpu { d3d, dxgi, dc, dcomp });
+        GPU_GER.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+}
 pub fn gpu_end(s: &mut GpuSurface) {
     unsafe {
         if let Some(f) = foto() {
@@ -524,6 +569,10 @@ pub fn gpu_end(s: &mut GpuSurface) {
             let n = GPU_FALHAS.fetch_add(1, Ordering::Relaxed) + 1;
             if n == 1 {
                 log!("erro: EndDraw {:08X}", codigo);
+            }
+            if n == 3 || n == 10 {
+                // o quadro se perde; no próximo, cada superfície refaz a sua swap chain no dispositivo novo
+                gpu_recria();
             }
             caiu = n >= 30;
         } else {
