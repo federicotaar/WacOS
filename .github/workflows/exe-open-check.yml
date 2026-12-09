@@ -1,0 +1,18 @@
+# Compile check for the exe-open-prompt branch only: builds the shell and finder crates on a Windows runner. Runs on pushes to this branch.
+name: exe-open-check
+
+on:
+  push:
+    branches: [exe-open-prompt-test]
+  workflow_dispatch:
+
+jobs:
+  shell:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the shell and finder crates
+        shell: pwsh
+        working-directory: rust-teste
+        run: cargo build -p wacos-shell -p wacos-finder
