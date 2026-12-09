@@ -1,0 +1,10 @@
+name: gpu-recover-check
+on: [push]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: compile check (shell)
+        run: cargo check -p wacos-shell
+        working-directory: rust-teste
