@@ -85,6 +85,8 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                     return LRESULT(0);
                 }
                 if let Some(i) = inf {
+                    // o dono some da captura (o "ocultar as janelas ao gravar" do OBS): a faixa herda a regra
+                    espelha_captura(i.owner, i.overlay);
                     // o Shell fechou (ou caiu) e não voltou em 20 s: a janela volta a ser do Windows (os botões do Mac
                     // ficavam depois de fechar o WacOS; Austin, Discord). Reiniciando, o Shell novo volta antes disso
                     let undo = G_MSG_UNDO.load(Ordering::SeqCst);

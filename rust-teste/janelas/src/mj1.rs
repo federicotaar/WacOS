@@ -1884,6 +1884,26 @@ pub fn corner_radius(h: HWND) -> i32 {
 }
 /// moldura e prévia: transparentes para cliques. A moldura confere sozinha (timer) se a janela dela ainda existe, está
 /// visível e ainda a reconhece como moldura: senão some
+/// o dono some da captura (o "ocultar as janelas ao gravar" do OBS, SetWindowDisplayAffinity): as janelas que o WacOS
+/// põe por cima dele (faixa, moldura, sombra, prévia) herdam a mesma regra, senão ficam na gravação com a janela do
+/// app escondida. A marca "MacCaptura" lembra o valor posto, para desfazer se o dono voltar a aparecer
+pub fn espelha_captura(dono: HWND, w: HWND) {
+    if dono.0.is_null() || w.0.is_null() {
+        return;
+    }
+    unsafe {
+        let mut af = WDA_NONE.0;
+        if GetWindowDisplayAffinity(dono, &mut af).is_err() {
+            return;
+        }
+        if af == GetPropW(w, w!("MacCaptura")).0 as isize as u32 {
+            return;
+        }
+        if SetWindowDisplayAffinity(w, WINDOW_DISPLAY_AFFINITY(af)).is_ok() {
+            let _ = SetPropW(w, w!("MacCaptura"), HANDLE(af as isize as *mut _));
+        }
+    }
+}
 pub unsafe extern "system" fn corner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
     crate::guarda(LRESULT(0), || {
@@ -1900,6 +1920,7 @@ pub unsafe extern "system" fn corner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM
                 let _ = DestroyWindow(h);
                 return LRESULT(0);
             }
+            espelha_captura(target, h);
             if !IsWindowVisible(target).as_bool() || IsIconic(target).as_bool() {
                 let _ = ShowWindow(h, SW_HIDE);
             }
@@ -2123,6 +2144,7 @@ pub fn taken_by_shell(h: HWND) -> bool {
 /// sombra na parte visível (com o recorte, sem a borda invisível); os cantos suaves vão junto. Apps de barra própria:
 /// o canto é o do DWM, sem nada por cima (as capas saíram em 22/11/2026)
 pub fn update_shadow(i: &mut Info) {
+    espelha_captura(i.owner, i.shadow.wnd);
     if i.transit {
         return; // ampliando: nada em volta da janela escondida
     }

@@ -769,6 +769,9 @@ pub fn attach(h: HWND, mode: i32) {
             let _ = SetPropW(i.shadow.wnd, w!("MacSombraDono"), HANDLE(h.0));
             vigia_travadas();
         }
+        // o dono some da captura (o "ocultar as janelas ao gravar" do OBS): a faixa e a sombra herdam a regra
+        espelha_captura(h, i.overlay);
+        espelha_captura(h, i.shadow.wnd);
         // diálogos: o miolo também no visual do Mac (HKCU\Software\ShellProprio\MacJanela\Controles = 0 desliga)
         let mut ctl = 1u32;
         let mut cb = 4u32;

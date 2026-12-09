@@ -142,6 +142,7 @@ pub fn show_preview(i: &mut Info, mut t: RECT) {
         if i.preview.0.is_null() {
             registra_canto();
             i.preview = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("MacJanelaCanto"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, g_mod(), None).unwrap_or_default();
+            espelha_captura(i.owner, i.preview);
             if i.preview.0.is_null() {
                 return;
             }
