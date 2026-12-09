@@ -1,0 +1,18 @@
+# Compile check for the obs-capture-fix branch only: builds the shell and janelas crates on a Windows runner. Runs on pushes to this branch.
+name: obs-capture-fix-check
+
+on:
+  push:
+    branches: [obs-capture-fix-test]
+  workflow_dispatch:
+
+jobs:
+  shell:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the shell and janelas crates
+        shell: pwsh
+        working-directory: rust-teste
+        run: cargo build -p wacos-shell -p wacos-janelas
