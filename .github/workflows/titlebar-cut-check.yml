@@ -1,0 +1,10 @@
+name: titlebar-cut-check
+on: [push]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: compile check (janelas)
+        run: cargo check -p wacos-janelas
+        working-directory: rust-teste
