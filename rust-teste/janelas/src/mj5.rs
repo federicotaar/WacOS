@@ -1292,19 +1292,21 @@ unsafe extern "system" fn topo_atrasado(ov: HWND, _: u32, id: usize, _: u32) {
 pub fn faixa_no_topo(i: &mut Info) -> bool {
     unsafe {
         let mut c = GetWindow(i.owner, GW_CHILD).unwrap_or_default();
-        let mut entrada = HWND::default();
+        // todas as janelas de entrada empilhadas sobre a faixa: o recorte valia só para a última e as outras
+        // continuavam comendo o clique dos botões do Mac
+        let mut entradas: Vec<HWND> = Vec::new();
         while !c.0.is_null() && c != i.overlay {
             if class_name(c) != "InputNonClientPointerSource" {
                 return false;
             }
-            entrada = c;
+            entradas.push(c);
             c = GetWindow(c, GW_HWNDNEXT).unwrap_or_default();
         }
         if c != i.overlay {
             return false;
         }
-        if !entrada.0.is_null() {
-            regiao_da_entrada(i, entrada);
+        for e in entradas {
+            regiao_da_entrada(i, e);
         }
         true
     }
@@ -1314,11 +1316,8 @@ unsafe fn regiao_da_entrada(i: &mut Info, e: HWND) {
     let sc = scale(i.owner);
     // o canto dos botões do Mac (e do grupo levado para depois deles), em coordenadas da janela de entrada
     let fora = RECT { left: ov.left - er.left, top: ov.top - er.top, right: ov.left - er.left + (patch_left(i) * sc).ceil() as i32, bottom: ov.bottom - er.top };
-    let chave = (e.0 as isize, fora, er.right - er.left, er.bottom - er.top);
-    if i.regiao_entrada == chave {
-        return;
-    }
-    i.regiao_entrada = chave;
+    // sem cache: o WinUI repõe a região da janela dele a qualquer momento sem mudar a chave, e o recorte
+    // sumia até a janela mudar de tamanho (botões do Mac visíveis mas mortos; IggY, Discord)
     let rg = CreateRectRgn(0, 0, er.right - er.left, er.bottom - er.top);
     let tira = CreateRectRgn(fora.left, fora.top, fora.right, fora.bottom);
     let _ = CombineRgn(rg, rg, tira, RGN_DIFF);

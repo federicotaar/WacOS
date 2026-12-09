@@ -174,8 +174,6 @@ pub struct Info {
     pub topo_n: u32,
     pub topo_at: u32,
     pub topo_avisado: bool,
-    /// a região dada à InputNonClientPointerSource do WinUI (janela, recorte, largura, altura)
-    pub regiao_entrada: (isize, RECT, i32, i32),
     /// a última altura da barra medida pela esquerda que foi para o log (WhatsApp)
     pub bar_h_esq_avisada: i32,
     /// já houve uma medida da barra (as seguintes só mudam a recusa confirmada por uma segunda)
@@ -314,7 +312,6 @@ impl Info {
             topo_n: 0,
             topo_at: 0,
             topo_avisado: false,
-            regiao_entrada: (0, RECT::default(), 0, 0),
             bar_h_esq_avisada: 0,
             medida_feita: false,
             n_pint: 0,
