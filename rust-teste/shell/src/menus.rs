@@ -39,6 +39,7 @@ const T_SUBCHECK: usize = 2;
 const T_SCROLL: usize = 3;
 const T_CHOOSECHECK: usize = 4;
 const T_SHOWNOW: usize = 5;
+const T_VIGIA: usize = 6;
 const WM_MENU_MOVE: u32 = WM_APP + 1;
 const WM_MENU_CLICK: u32 = WM_APP + 2;
 const WM_MENU_WHEEL: u32 = WM_APP + 3;
@@ -117,6 +118,7 @@ struct S {
     choose_pos: u32,
     choose_idx: i32,
     choose_try: i32,
+    last_native: HWND,
     last_mouse: u32,
     mv: HashMap<isize, MenuVidro>,
     mv_timer: usize,
@@ -642,6 +644,22 @@ fn key(vk: VIRTUAL_KEY) {
         SendInput(&[mk(KEYBD_EVENT_FLAGS(0)), mk(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
     }
 }
+/// força o menu nativo a cancelar: o laço dele segura o mouse do sistema inteiro (a captura é da janela do menu), e
+/// um programa que não saiu do laço (a tecla e o clique interno ignorados) deixa o mouse morto até outro menu abrir
+fn cancela_nativo(native: HWND) {
+    unsafe {
+        if !IsWindow(native).as_bool() {
+            return;
+        }
+        let mut c = [0u16; 16];
+        let n = GetClassNameW(native, &mut c);
+        if String::from_utf16_lossy(&c[..n.max(0) as usize]) != "#32768" {
+            return;
+        }
+        native_key(native, VK_ESCAPE);
+        let _ = PostMessageW(native, WM_CANCELMODE, WPARAM(0), LPARAM(0));
+    }
+}
 /// destaca o item no menu nativo também (o teclado continua coerente); níveis abaixo deste fecham antes
 fn select_native(li: usize, idx: i32) {
     while s().levels.len() > li + 1 {
@@ -866,6 +884,7 @@ fn show_native(h: HWND) {
 }
 fn open_level(native: HWND, menu: HMENU, nr: RECT) {
     let st = s();
+    st.last_native = native;
     st.next_id += 1;
     let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0 });
     read_items(&mut l);
@@ -1011,6 +1030,7 @@ unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32,
 fn start_hooks() {
     let st = s();
     unsafe {
+        let _ = KillTimer(st.host, T_VIGIA);
         let t = HOOK_TID.load(Ordering::SeqCst);
         if t != 0 {
             let _ = PostThreadMessageW(t, WM_HOOK_ON, WPARAM(0), LPARAM(0));
@@ -1038,6 +1058,10 @@ fn stop_hooks() {
         }
         for t in [T_SUBMENU, T_SUBCHECK, T_CHOOSECHECK, T_SCROLL] {
             let _ = KillTimer(st.host, t);
+        }
+        // o nosso fechou mas o nativo pode ter ficado preso no laço (com o mouse do sistema): o vigia confere
+        if !st.last_native.0.is_null() {
+            SetTimer(st.host, T_VIGIA, 1500, None);
         }
     }
 }
@@ -1164,7 +1188,8 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     let _ = PostMessageW(nat, MN_BTNUP, pos, LPARAM(0));
                     SetTimer(h, T_CHOOSECHECK, 250, None);
                 } else {
-                    log!("menu: o programa não aceitou a escolha");
+                    log!("menu: o programa não aceitou a escolha; cancelando o menu nativo");
+                    cancela_nativo(nat);
                 }
             }
             T_SUBCHECK => {
@@ -1202,6 +1227,16 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     }
                 }
                 st.sub_wanted = -1;
+            }
+            T_VIGIA => {
+                let _ = KillTimer(h, T_VIGIA);
+                let nat = st.last_native;
+                st.last_native = HWND::default();
+                // o nosso já fechou e o nativo continua janela de menu: ficou preso no laço, segurando o mouse
+                if st.levels.is_empty() && !nat.0.is_null() && IsWindow(nat).as_bool() {
+                    log!("menu: o nativo ficou aberto depois do nosso fechar; cancelando");
+                    cancela_nativo(nat);
+                }
             }
             _ => {}
         },
