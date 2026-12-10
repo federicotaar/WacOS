@@ -53,6 +53,8 @@ const WM_MS_SHN: u32 = WM_APP + 92;
 const WM_MS_ENDEDIT: u32 = WM_APP + 93;
 const WM_MS_REBUILD: u32 = WM_APP + 94;
 const WM_MS_WALLNOW: u32 = WM_APP + 95;
+const T_MOSTRAR_MESA: usize = 8;
+const MOSTRAR_MESA_ESPERA_MS: u32 = 1200;
 const EXPLORER_EXIT: u32 = WM_USER + 436; // "Sair do Explorador" (Shell_TrayWnd)
 const MARGIN_R: f32 = 10.0;
 const MARGIN_T: f32 = 8.0;
@@ -160,6 +162,8 @@ struct S {
     force_rebuild: bool,
     rebuild_later: bool,
     shown: Vec<HWND>,
+    minimizar_desde: Option<u32>,
+    devolver_pendente: bool,
     frente_antes: isize, // a janela que estava na frente quando a mesa apareceu (issue #297)
     last_state: i32,
     last_wall: String,
@@ -232,6 +236,8 @@ fn s() -> &'static mut S {
         force_rebuild: false,
         rebuild_later: false,
         shown: Vec::new(),
+        minimizar_desde: None,
+        devolver_pendente: false,
         frente_antes: 0,
         last_state: -1,
         last_wall: String::new(),
@@ -3881,6 +3887,7 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
                     let _ = KillTimer(h, 7);
                     let _ = PostMessageW(h, WM_MS_REBUILD, WPARAM(1), LPARAM(0)); // a tela assentou: confere e refaz
                 }
+                T_MOSTRAR_MESA => conferir_mostrar_mesa(),
                 3 if desk_exists() => {
                     conferir_discos(); // GitHub #10: um disco entrou ou saiu?
                     // a área de trabalho mudou (Dock mudou de tamanho)?
@@ -3963,51 +3970,100 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
     }
     DefWindowProcW(h, m, wp, l)
 }
-/// Win+D sem o Explorador: minimiza as janelas dos apps; de novo, devolve
-fn show_desktop_toggle() {
+// ShowWindowAsync só põe a minimização na fila de cada app. Enquanto ela não chega, um novo Win+D
+// pede para devolver o lote ao terminar, em vez de esquecer as janelas que ainda não ficaram icônicas.
+fn lote_minimizando() -> bool {
+    let st = s();
+    st.minimizar_desde.is_some_and(|t| unsafe {
+        GetTickCount().wrapping_sub(t) < MOSTRAR_MESA_ESPERA_MS && st.shown.iter().any(|&h| {
+            IsWindow(h).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool()
+        })
+    })
+}
+fn conferir_mostrar_mesa() {
+    if s().devolver_pendente && lote_minimizando() {
+        return;
+    }
+    let ctl = s().ctl;
+    unsafe { let _ = KillTimer(ctl, T_MOSTRAR_MESA); }
+    let st = s();
+    if std::mem::take(&mut st.devolver_pendente) {
+        st.minimizar_desde = None;
+        devolver_janelas_da_mesa();
+    }
+}
+fn devolver_janelas_da_mesa() {
     let st = s();
     unsafe {
-        if !st.shown.iter().any(|h| IsWindow(*h).as_bool() && IsIconic(*h).as_bool()) {
-            st.shown.clear();
-        }
-        if !st.shown.is_empty() {
-            // devolve de trás para a frente: a que estava na frente termina na frente
-            for h in st.shown.iter().rev() {
-                if IsWindow(*h).as_bool() && IsIconic(*h).as_bool() {
-                    let _ = ShowWindowAsync(*h, SW_RESTORE);
-                }
-            }
-            let todas: Vec<isize> = st.shown.drain(..).rev().map(|h| h.0 as isize).collect();
-            // issue #297: cada ShowWindowAsync roda na thread do próprio app e a ordem de chegada não é garantida; uma
-            // maximizada de outro app podia terminar na frente da janela pequena que estava ativa
-            let f = std::mem::take(&mut st.frente_antes);
-            std::thread::spawn(move || {
-                for _ in 0..10 {
-                    if todas.iter().all(|h| !IsIconic(HWND(*h as _)).as_bool()) {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                // o Windows restaura sem subir quem não tem a vez: sobe uma a uma, de trás para a frente, senão as
-                // outras ficavam embaixo da mesa (atrás dos ícones e widgets)
-                // a que estava ativa sobe por último (issue #297); travada fica de fora, senão o SetWindowPos síncrono prendia a thread
-                for h in todas.iter().map(|h| HWND(*h as _)).filter(|h| h.0 as isize != f) {
-                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() && !IsHungAppWindow(h).as_bool() {
-                        let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    }
-                }
-                let h = HWND(f as _);
-                if f != 0 && IsWindow(h).as_bool() && !IsIconic(h).as_bool() {
-                    // sobe mesmo se já for a ativa: as de cima acabaram de subir por cima dela
-                    let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-                    if GetForegroundWindow() != h {
-                        crate::shell::traz_pra_frente(h);
-                    }
-                }
-            });
+        // As que ainda não minimizaram no prazo não entram na restauração (nem na ordem de janelas).
+        let todas: Vec<isize> = st.shown.drain(..).rev().filter(|&h| {
+            IsWindow(h).as_bool() && IsIconic(h).as_bool() && ShowWindowAsync(h, SW_RESTORE).as_bool()
+        }).map(|h| h.0 as isize).collect();
+        let f = std::mem::take(&mut st.frente_antes);
+        if todas.is_empty() {
             return;
         }
+        let f = if todas.contains(&f) { f } else { 0 };
+        // issue #297: cada ShowWindowAsync roda na thread do próprio app e a ordem de chegada não é garantida; uma
+        // maximizada de outro app podia terminar na frente da janela pequena que estava ativa
+        std::thread::spawn(move || {
+            for _ in 0..10 {
+                if todas.iter().all(|h| !IsIconic(HWND(*h as _)).as_bool()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            // o Windows restaura sem subir quem não tem a vez: sobe uma a uma, de trás para a frente, senão as
+            // outras ficavam embaixo da mesa (atrás dos ícones e widgets)
+            // a que estava ativa sobe por último (issue #297); travada fica de fora, senão o SetWindowPos síncrono prendia a thread
+            for h in todas.iter().map(|h| HWND(*h as _)).filter(|h| h.0 as isize != f) {
+                if IsWindow(h).as_bool() && !IsIconic(h).as_bool() && !IsHungAppWindow(h).as_bool() {
+                    let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+            let h = HWND(f as _);
+            if f != 0 && IsWindow(h).as_bool() && !IsIconic(h).as_bool() {
+                // sobe mesmo se já for a ativa: as de cima acabaram de subir por cima dela
+                let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                if GetForegroundWindow() != h {
+                    crate::shell::traz_pra_frente(h);
+                }
+            }
+        });
+    }
+}
+/// Win+D sem o Explorador: minimiza as janelas dos apps; de novo, devolve
+fn show_desktop_toggle() {
+    if lote_minimizando() {
+        let st = s();
+        st.devolver_pendente = !st.devolver_pendente;
+        unsafe {
+            if st.devolver_pendente {
+                // Uma janela travada não bloqueia o Shell nem segura o lote indefinidamente.
+                if st.ctl.0.is_null() || SetTimer(st.ctl, T_MOSTRAR_MESA, 50, None) == 0 {
+                    st.devolver_pendente = false;
+                }
+            } else {
+                let _ = KillTimer(st.ctl, T_MOSTRAR_MESA);
+            }
+        }
+        return;
+    }
+    let st = s();
+    let pendente = std::mem::take(&mut st.devolver_pendente);
+    st.minimizar_desde = None;
+    unsafe {
+        if pendente {
+            // Um terceiro toque que chegou antes do timer cancela a devolução ainda pendente.
+            let _ = KillTimer(st.ctl, T_MOSTRAR_MESA);
+            return;
+        }
+        if st.shown.iter().any(|&h| IsWindow(h).as_bool() && IsIconic(h).as_bool()) {
+            devolver_janelas_da_mesa();
+            return;
+        }
+        st.shown.clear();
         {
             // a janela da frente (a dona, se for um diálogo): é ela que volta para a frente
             let f = GetForegroundWindow();
@@ -4015,7 +4071,7 @@ fn show_desktop_toggle() {
             st.frente_antes = if !f.0.is_null() && !apps::is_shell_window(f) { f.0 as isize } else { 0 };
         }
         let host = if st.live || live_wallpaper_now() { focus_wallpaper_desktop() } else { HWND::default() };
-        unsafe extern "system" fn cb(h: HWND, mode: LPARAM) -> BOOL {
+        unsafe extern "system" fn cb(h: HWND, dl: LPARAM) -> BOOL {
             if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
                 return TRUE;
             }
@@ -4032,13 +4088,20 @@ fn show_desktop_toggle() {
             if is_desk_class(&c) || c == "Shell_TrayWnd" {
                 return TRUE;
             }
-            s().shown.push(h);
-            crate::genio::pause(1200); // todas de uma vez, sem o gênio (várias animações juntas travavam com Win+D repetido)
-            let _ = ShowWindowAsync(h, SHOW_WINDOW_CMD(mode.0 as i32));
+            (*(dl.0 as *mut Vec<HWND>)).push(h);
             TRUE
         }
         let mode = if host.0.is_null() { SW_MINIMIZE } else { SW_SHOWMINNOACTIVE };
-        let _ = EnumWindows(Some(cb), LPARAM(mode.0 as isize));
+        let mut lote = Vec::new();
+        let _ = EnumWindows(Some(cb), LPARAM(&mut lote as *mut Vec<HWND> as isize));
+        if !lote.is_empty() {
+            let desde = GetTickCount();
+            crate::genio::pause(MOSTRAR_MESA_ESPERA_MS); // sem várias animações do gênio ao mesmo tempo
+            lote.retain(|&h| IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && ShowWindowAsync(h, mode).as_bool());
+            let st = s();
+            st.minimizar_desde = (!lote.is_empty()).then_some(desde);
+            st.shown = lote;
+        }
     }
 }
 // ================================================================== API
@@ -4206,6 +4269,7 @@ pub fn stop(restart_explorer: bool) {
     if !st.ctl.0.is_null() {
         unsafe {
             let _ = KillTimer(st.ctl, 1);
+            let _ = KillTimer(st.ctl, T_MOSTRAR_MESA);
         }
     }
     if !restart_explorer {
