@@ -1,0 +1,19 @@
+name: test-build
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Placeholder do idioma ar (o build exige 13)
+        run: New-Item -Force -ItemType File src/comum/idioma_ar.inc
+      - name: cargo check wacos-janelas
+        run: cargo check --locked -p wacos-janelas --manifest-path rust-teste/janelas/Cargo.toml
+      - name: cargo check wacos-shell
+        run: cargo check --locked -p wacos-shell --manifest-path rust-teste/shell/Cargo.toml
