@@ -3506,6 +3506,7 @@ pub fn set_maximizada(fg: HWND) {
             return;
         }
         s().max_mon = mon;
+        crate::apply_work_area(); // a reserva do topo muda com a barra aparecendo/sumindo neste monitor
         if !s().fs_on {
             revela_agora(mon.0.is_null());
         }
@@ -3720,7 +3721,12 @@ fn all_monitors() -> bool {
 pub fn reserved_on(mon: HMONITOR) -> i32 {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     let prim = unsafe { GetMonitorInfoW(mon, &mut mi).as_bool() } && mi.dwFlags & MONITORINFOF_PRIMARY != 0;
-    if desligada() || embaixo() || ocultar() || imersivo() {
+    if desligada() || embaixo() || ocultar() {
+        return 0;
+    }
+    // modo imersivo (issue #254): a barra só está escondida no monitor da janela maximizada na frente. Sem ela
+    // (mesa, outros monitores) a barra aparece e o topo continua reservado, senão widgets e ícones sobem por baixo dela
+    if imersivo() && !s().max_mon.0.is_null() && s().max_mon == mon {
         return 0;
     }
     if prim {
