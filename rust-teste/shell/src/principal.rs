@@ -950,7 +950,11 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
         return;
     }
     if GetTickCount().wrapping_sub(ULTIMO_WIN.load(Ordering::Relaxed)) > 1500 {
-        return;
+        // issue #283: o Win com um app elevado na frente não chega nem ao gancho nem ao Raw Input (UIPI), então o
+        // Iniciar abriu sem o Shell ver a tecla. Vale como Win: fecha e faz a ação do Win
+        if frente_elevada().is_none() {
+            return;
+        }
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(h, Some(&mut pid));
