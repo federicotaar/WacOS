@@ -1641,10 +1641,51 @@ pub(crate) fn launcher_icon_path(name: &str, legacy_exe: &str, icon_exe: &str) -
     }
     pack_icon_by_name(name, legacy_exe)
 }
-/// os ícones sendo lidos numa thread e os que já foram tentados (por id|px): sem achar nada, não tenta de novo a
-/// cada quadro até os ícones serem recarregados
-static ICONES_LENDO: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-static ICONES_TENTADOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Uma leitura por vez por app e tamanho. Uma falha pode ser temporária (app ainda abrindo ou disco ocupado).
+static ICONES_LENDO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static ICONES_TENTADOS: Mutex<BTreeMap<String, IconeTentativa>> = Mutex::new(BTreeMap::new());
+
+#[derive(Clone, Copy, Default)]
+enum IconeTentativa {
+    #[default]
+    Nova,
+    Repetir { depois: u64, falhas: u8 },
+    Encerrada,
+}
+impl IconeTentativa {
+    fn pode_tentar(self, agora: u64) -> bool {
+        match self {
+            Self::Nova => true,
+            Self::Repetir { depois, .. } => agora >= depois,
+            Self::Encerrada => false,
+        }
+    }
+    fn concluir(self, achou: bool, agora: u64) -> Self {
+        match (achou, self) {
+            (true, _) => Self::Encerrada,
+            (false, Self::Nova) => Self::Repetir { depois: agora.saturating_add(1000), falhas: 1 },
+            (false, Self::Repetir { falhas: 1, .. }) => Self::Repetir { depois: agora.saturating_add(5000), falhas: 2 },
+            (false, _) => Self::Encerrada,
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes_tentativa_icone {
+    use super::IconeTentativa;
+
+    #[test]
+    fn falha_tem_duas_novas_tentativas_com_pausa() {
+        let primeira = IconeTentativa::Nova.concluir(false, 100);
+        assert!(!primeira.pode_tentar(1099));
+        assert!(primeira.pode_tentar(1100));
+        let segunda = primeira.concluir(false, 1100);
+        assert!(!segunda.pode_tentar(6099));
+        assert!(segunda.pode_tentar(6100));
+        assert!(!segunda.concluir(false, 6100).pode_tentar(u64::MAX));
+        assert!(!primeira.concluir(true, 1100).pode_tentar(u64::MAX));
+    }
+}
 /// O ícone do app com pelo menos `px`. A leitura (PNG do pacote, recurso do .exe por LoadLibraryEx/SHDefExtractIcon,
 /// IShellItemImageFactory, a propriedade da janela) roda numa thread: com o disco do app ocupado ela levava segundos e
 /// segurava a thread da interface (18/12: 2 s numa abertura, com uma cópia grande no F:). Enquanto isso fica o ícone
@@ -1678,7 +1719,8 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         return;
     }
     let chave = format!("{}|{px}", a.id);
-    if ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).contains(&chave) {
+    let tentativa = ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).get(&chave).copied().unwrap_or_default();
+    if !tentativa.pode_tentar(unsafe { GetTickCount64() }) {
         return;
     }
     {
@@ -1696,29 +1738,25 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         ensure_icon_agora(&mut copia, px);
         shell::na_interface(Box::new(move || {
             ICONES_LENDO.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != chave);
-            ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
+            let mut mudou = false;
             if copia.icon.is_empty() {
-                // a thread não achou: tenta uma vez aqui, como antes (alguns ícones só saem na thread da interface:
-                // a propriedade da janela, o ícone do app da Store)
-                if let Some(x) = list().iter_mut().find(|x| x.id == copia.id && x.icon.is_empty()) {
+                // Mantém a primeira tentativa na interface para os apps que precisam dela; não repete uma leitura
+                // potencialmente lenta na interface a cada nova tentativa em segundo plano.
+                if let Some(x) = list().iter_mut().find(|x| matches!(tentativa, IconeTentativa::Nova) && x.id == copia.id && x.icon.is_empty()) {
                     ensure_icon_agora(x, px);
-                    if !x.icon.is_empty() {
-                        let id = x.id.clone();
-                        crate::dock::icone_chegou(&id);
-                        seletor::icons_changed();
-                        launchpad::icons_changed();
-                        notificacoes::icons_changed();
+                    mudou = !x.icon.is_empty();
+                }
+            } else {
+                for x in list().iter_mut().filter(|x| x.id == copia.id) {
+                    if x.icon.is_empty() || copia.mac || copia.iw.max(copia.ih) > x.iw.max(x.ih) {
+                        (x.iw, x.ih, x.icon, x.mac) = (copia.iw, copia.ih, copia.icon.clone(), copia.mac);
+                        mudou = true;
                     }
                 }
-                return;
             }
-            let mut mudou = false;
-            for x in list().iter_mut().filter(|x| x.id == copia.id) {
-                if x.icon.is_empty() || copia.mac || copia.iw.max(copia.ih) > x.iw.max(x.ih) {
-                    (x.iw, x.ih, x.icon, x.mac) = (copia.iw, copia.ih, copia.icon.clone(), copia.mac);
-                    mudou = true;
-                }
-            }
+            let achou = mudou || !copia.icon.is_empty();
+            let depois = tentativa.concluir(achou, unsafe { GetTickCount64() });
+            ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).insert(chave, depois);
             if mudou {
                 crate::dock::icone_chegou(&copia.id);
                 seletor::icons_changed();

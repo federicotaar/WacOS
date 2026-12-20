@@ -347,6 +347,7 @@ struct D {
     lentes: Vec<(RectF, f32)>,
     items: Vec<It>,
     bmps: HashMap<String, Option<ID2D1Bitmap>>,
+    bmp_retry: HashMap<String, f64>,
     bmp_rt: usize,
     tf_label: Option<IDWriteTextFormat>,
     mouse_x: f32,
@@ -529,6 +530,7 @@ fn new_d() -> D {
         lentes: Vec::new(),
         items: Vec::new(),
         bmps: HashMap::new(),
+        bmp_retry: HashMap::new(),
         bmp_rt: 0,
         tf_label: None,
         mouse_x: -1.0,
@@ -1348,6 +1350,7 @@ fn reset_bmps(rt: &ID2D1RenderTarget) {
     let k = ui::chave_alvo(rt);
     if d().bmp_rt != k {
         d().bmps.clear();
+        d().bmp_retry.clear();
         d().bmp_rt = k;
     }
 }
@@ -1692,13 +1695,23 @@ fn fixo_proprio(rt: &ID2D1RenderTarget, nome: &str) -> Option<ID2D1Bitmap> {
     d().bmps.insert(bk, b.clone());
     b
 }
+// Erro temporário na criação do bitmap não é um ícone vazio em cache. Não o tente de novo a cada quadro.
+fn cache_app_bitmap(key: String, b: Option<ID2D1Bitmap>) -> Option<ID2D1Bitmap> {
+    if b.is_some() {
+        d().bmp_retry.remove(&key);
+        d().bmps.insert(key, b.clone());
+    } else {
+        d().bmp_retry.insert(key, anim::now() + 1000.0);
+    }
+    b
+}
 fn icon_bitmap(rt: &ID2D1RenderTarget, a: &mut App) -> Option<ID2D1Bitmap> {
     reset_bmps(rt);
     let pk = format!("proprio:{}", a.id);
     if let Some(b) = d().bmps.get(&pk) {
         return b.clone();
     }
-    if d().custom_icon.get(&a.id) != Some(&false) {
+    if d().custom_icon.get(&a.id) != Some(&false) && d().bmp_retry.get(&pk).map_or(true, |&t| anim::now() >= t) {
         let f = custom_icon_path(a);
         let img = if f.is_empty() { None } else { apps::load_custom_icon(&f) };
         d().custom_icon.insert(a.id.clone(), img.is_some());
@@ -1707,8 +1720,7 @@ fn icon_bitmap(rt: &ID2D1RenderTarget, a: &mut App) -> Option<ID2D1Bitmap> {
             if st != "padrao" {
                 ui::style_icon(img.w, img.h, &mut img.px, &st);
             }
-            let b = ui::bitmap(rt, img.w, img.h, &img.px);
-            d().bmps.insert(pk, b.clone());
+            let b = cache_app_bitmap(pk, ui::bitmap(rt, img.w, img.h, &img.px));
             if b.is_some() {
                 a.mac = true;
                 return b;
@@ -1742,6 +1754,9 @@ fn icon_bitmap(rt: &ID2D1RenderTarget, a: &mut App) -> Option<ID2D1Bitmap> {
     if let Some(b) = d().bmps.get(&key) {
         return b.clone();
     }
+    if a.icon.is_empty() || d().bmp_retry.get(&key).is_some_and(|&t| anim::now() < t) {
+        return None;
+    }
     let mut base = a.icon.clone();
     if jail_on && !is_tile_shaped(a.iw, a.ih, &base) {
         base = jail(a.iw, a.ih, &base, st == "escuro");
@@ -1749,9 +1764,7 @@ fn icon_bitmap(rt: &ID2D1RenderTarget, a: &mut App) -> Option<ID2D1Bitmap> {
     if st != "padrao" {
         ui::style_icon(a.iw, a.ih, &mut base, &st);
     }
-    let b = if base.is_empty() { None } else { ui::bitmap(rt, a.iw, a.ih, &base) };
-    d().bmps.insert(key, b.clone());
-    b
+    cache_app_bitmap(key, ui::bitmap(rt, a.iw, a.ih, &base))
 }
 /// magnification weight for distance d (in units of the reach): smoothstep when physics=true, else classic cos²
 fn mag_curve_with(d: f32, physics: bool) -> f32 {
@@ -4813,13 +4826,16 @@ fn evict_icons_v(ids: &[String]) {
     if ids.is_empty() {
         return;
     }
-    d().bmps.retain(|k, _| !ids.iter().any(|id| k.ends_with(&format!(":{id}"))));
+    let outro = |k: &String| !ids.iter().any(|id| k.ends_with(&format!(":{id}")));
+    d().bmps.retain(|k, _| outro(k));
+    d().bmp_retry.retain(|k, _| outro(k));
     for id in ids {
         d().custom_icon.remove(id);
     }
 }
 fn clear_icons_v() {
     d().bmps.clear();
+    d().bmp_retry.clear();
     d().custom_icon.clear();
 }
 pub fn reload_settings() {
@@ -4862,6 +4878,7 @@ fn reload_settings_v() {
     st.win = RECT::default();
     st.last_bg = rf(0.0, 0.0, 0.0, 0.0);
     st.bmps.clear();
+    st.bmp_retry.clear();
     build_items();
     paint();
     if pos0 != d().pos || reserva != reserved_height() {
