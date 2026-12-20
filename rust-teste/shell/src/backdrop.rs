@@ -466,6 +466,24 @@ fn no_lugar_do_vidro(p: &Piece, px: f32) -> Piece {
     .clamp(0.0, meio);
     Piece { r, radius, ..p.clone() }
 }
+#[cfg(test)]
+mod testes_geometria_fosca {
+    use super::*;
+
+    #[test]
+    fn reserva_usa_retangulo_e_raio_do_quadro_atual() {
+        use comum::liquido::{Corner, Material, Vidro};
+        let p = Piece {
+            r: rf(0.0, 0.0, 420.0, 260.0),
+            radius: 18.0,
+            camadas: vec![Camada::Vidro(Vidro::new(rf(12.0, 20.0, 112.0, 60.0), Corner::Radius(16.0), Material::REGULAR), 0)],
+            ..Default::default()
+        };
+        let d = no_lugar_do_vidro(&p, 1.5);
+        assert_eq!((d.r.left, d.r.top, d.r.right, d.r.bottom, d.radius), (18.0, 30.0, 168.0, 90.0, 24.0));
+        assert_eq!((p.r.left, p.r.right, p.radius), (0.0, 420.0, 18.0));
+    }
+}
 /// sem o vidro real e com várias peças: cada peça ganha o seu fosco e a sua tinta, recortados nos cantos dela
 fn pecas_sem_real(e: &mut Entry, ativo: bool) -> Result<()> {
     if !ativo {
@@ -1183,6 +1201,10 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
         e.pieces = pieces.to_vec();
         let _ = e.geo.SetSize(v2(w, hgt));
         rg::use_(e, true);
+        // O pincel de reserva não tem a máscara do shader: não pode cobrir a janela inteira.
+        if !e.real && !e.pieces.iter().any(|p| p.goo) {
+            let _ = pecas_sem_real(e, true);
+        }
         return;
     }
     APLICADOS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

@@ -2621,13 +2621,11 @@ pub mod rg {
                     }
                     // a de sempre no lugar do vidro dela (não na janela inteira: a do Dock tem a margem da sombra em volta)
                     let no_lugar;
-                    let p = match p0.camadas.first() {
-                        Some(Camada::Vidro(v, _)) => {
-                            let f = v.formas[0].rect;
-                            no_lugar = Piece { r: rf(f.left * px, f.top * px, f.right * px, f.bottom * px), ..p0.clone() };
-                            &no_lugar
-                        }
-                        _ => p0,
+                    let p = if matches!(p0.camadas.first(), Some(Camada::Vidro(..))) {
+                        no_lugar = no_lugar_do_vidro(p0, px);
+                        &no_lugar
+                    } else {
+                        p0
                     };
                     if p.camadas.is_empty() && !p.goo {
                         if let Some(a) = vidro_automatico(p.r, p.radius, px) {
