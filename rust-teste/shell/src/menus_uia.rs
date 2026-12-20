@@ -78,9 +78,9 @@ impl IUIAutomationEventHandler_Impl for Ouvinte_Impl {
 struct Agil(IUIAutomationElement);
 unsafe impl Send for Agil {}
 
-/// processos dos menus que não são nossos para trocar (páginas do Chromium/Firefox)
+/// Menus próprios de navegadores e da janela Qt da VM não passam pelo espelho WinUI.
 fn de_fora(exe: &str) -> bool {
-    ["chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "firefox.exe", "code.exe", "discord.exe", "slack.exe", "spotify.exe", "teams.exe", "ms-teams.exe", "msedgewebview2.exe"].contains(&exe)
+    ["virtualboxvm.exe", "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "firefox.exe", "code.exe", "discord.exe", "slack.exe", "spotify.exe", "teams.exe", "ms-teams.exe", "msedgewebview2.exe"].contains(&exe)
 }
 #[derive(Clone)]
 struct ItemLido {
