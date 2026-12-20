@@ -636,8 +636,8 @@ fn set_volume(v: f32) {
     }
     st.vol = v;
     st.mute = v <= 0.001;
+    // O ícone do volume já se atualiza sem reler o status da barra.
     menubar::volume_agora(st.vol, st.mute);
-    menubar::sound_changed(false);
 }
 fn set_mute(m: bool) {
     if let Some(e) = endpoint() {
@@ -1257,7 +1257,7 @@ fn drag_to(x: f32) {
     }
     st.last_kx = kx;
     set_volume(v);
-    paint_menu();
+    // Como na Central, desenha o valor mais recente no quadro da tela, não a cada WM_MOUSEMOVE.
     animate();
 }
 fn hit_at(x: f32, y: f32) -> Option<HitId> {
