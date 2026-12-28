@@ -370,6 +370,11 @@ fn mostra() {
             let _ = rt.Resize(&D2D_SIZE_U { width: ww as u32, height: hh as u32 });
         }
         for (i, (h, _)) in novas.iter().enumerate() {
+            // a minimizada não tem miniatura viva: o DWM devolve o último quadro que guardou (com o gênio, a janela em funil) e esticá-lo na caixa mostrava a janela torcida; fica o cartão com o título
+            if IsIconic(*h).as_bool() {
+                st.thumbs.push(0);
+                continue;
+            }
             let Ok(th) = DwmRegisterThumbnail(st.wnd, *h) else {
                 st.thumbs.push(0);
                 continue;
