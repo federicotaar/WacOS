@@ -2012,8 +2012,11 @@ pub fn apply_work_area() {
         if c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" || mesa::is_desk_class(&c) {
             return TRUE;
         }
-        if IsZoomed(h).as_bool() && !palco::estacionada(h) {
+        if IsZoomed(h).as_bool() && !IsIconic(h).as_bool() && !palco::estacionada(h) {
             let _ = PostMessageW(h, WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0));
+            // a maximizada fica com o retângulo da área antiga: o aviso acima não a reencaixa (Windows 11 26100) e o
+            // SC_MAXIMIZE postado o Chromium ignora; maximizar de novo aplica a área nova, sem restaurar a janela
+            let _ = ShowWindowAsync(h, SW_MAXIMIZE);
         }
         TRUE
     }
