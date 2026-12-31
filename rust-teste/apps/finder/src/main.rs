@@ -2376,6 +2376,8 @@ unsafe fn on_lbutton_up(h: HWND, w: WPARAM, l: LPARAM) {
             let e = s().side[row as usize].clone();
             if e.tag >= 0 {
                 vistas::navigate_tag(e.tag);
+            } else if vistas::aparelho(&e.path) {
+                vistas::abre_aparelho(&e.path); // aparelho por USB: abre no Explorador, como o ícone em Este Computador
             } else if !e.path.is_empty() {
                 navigate(&e.path, true, "", false);
             }
