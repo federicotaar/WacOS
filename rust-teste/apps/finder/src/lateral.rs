@@ -204,6 +204,11 @@ fn drives(out: &mut Vec<SideEntry>, title: &str, clouds: &[(String, String, u8)]
         }
         remotos.push(side(label, alvo, 0xE968, false));
     }
+    // Aparelhos por USB (telefones, câmaras): não têm letra de unidade, então não apareciam aqui — só em Este
+    // Computador (vistas.rs, list_portable_devices). Clicar abre o aparelho no Explorador (main.rs)
+    for (label, path) in &s().side_devices_cache {
+        out.push(side(label, path, 0xE8EA, false)); // 0xE8EA: o telefone do Segoe MDL2
+    }
     if !remotos.is_empty() {
         out.push(side(&tr("Locais Remotos"), "", 0, true));
         out.extend(remotos);
@@ -302,6 +307,7 @@ pub fn build_sidebar() {
     if crate::modo_foto() || s().hwnd.0.is_null() {
         s().side_clouds_cache = if crate::foto_exemplo() { Vec::new() } else { pastas_nuvem() };
         s().side_nethood_cache = if crate::foto_exemplo() { Vec::new() } else { read_nethood_links() };
+        s().side_devices_cache = Vec::new(); // a enumeração dos aparelhos é do refresh, fora da thread da interface
         rebuild_sidebar_from_cache();
         return;
     }
@@ -314,6 +320,7 @@ pub fn on_sidebar_result(res: crate::listing::SidebarResult) {
     }
     s().side_clouds_cache = res.clouds;
     s().side_nethood_cache = res.net_hood;
+    s().side_devices_cache = res.devices;
     rebuild_sidebar_from_cache();
 }
 pub fn add_favorite(path: &str, mut at: i32) {
