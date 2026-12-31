@@ -119,6 +119,7 @@ pub struct SidebarResult {
     pub gen: u32,
     pub clouds: Vec<(String, String, u8)>,
     pub net_hood: Vec<(String, String)>,
+    pub devices: Vec<(String, String)>,
 }
 
 pub struct ChildJob {
@@ -960,7 +961,15 @@ pub fn start_sidebar_refresh(hwnd: HWND) -> u32 {
             if SIDE_GEN.load(Ordering::Relaxed) != gen {
                 return;
             }
-            post_msg(h, crate::WM_APP_SIDEBAR, gen as usize, SidebarResult { gen, clouds, net_hood });
+            // aparelhos por USB (telefones, câmaras): a mesma lista de Este Computador, fora da thread da interface
+            let devices = crate::vistas::list_portable_devices(&|| SIDE_GEN.load(Ordering::Relaxed) != gen)
+                .into_iter()
+                .map(|e| (e.label, e.path))
+                .collect();
+            if SIDE_GEN.load(Ordering::Relaxed) != gen {
+                return;
+            }
+            post_msg(h, crate::WM_APP_SIDEBAR, gen as usize, SidebarResult { gen, clouds, net_hood, devices });
         });
     gen
 }
