@@ -246,6 +246,8 @@ pub struct S {
     pub folder_free: Option<(String, u64)>,
     pub side_clouds_cache: Vec<(String, String, u8)>,
     pub side_nethood_cache: Vec<(String, String)>,
+    /// aparelhos por USB (telefones, câmaras): nome e caminho do Shell, como em Este Computador
+    pub side_devices_cache: Vec<(String, String)>,
     pub pending_select: String,
     pub pending_select_first: bool,
     pub pending_scroll: Option<f32>,
@@ -473,6 +475,7 @@ pub fn init(f: Fonts, ui_family: String, icon_family: String, body_weight: DWRIT
         folder_free: None,
         side_clouds_cache: Vec::new(),
         side_nethood_cache: Vec::new(),
+        side_devices_cache: Vec::new(),
         pending_select: String::new(),
         pending_select_first: false,
         pending_scroll: None,
