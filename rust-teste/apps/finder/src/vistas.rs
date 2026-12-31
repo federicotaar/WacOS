@@ -108,6 +108,17 @@ fn aparelhos_portateis() {
 pub fn aparelho(path: &str) -> bool {
     path.starts_with("::{")
 }
+/// abre um aparelho portátil no Explorador (o Shell deixa no Explorador as pastas que não são de disco): o mesmo
+/// caminho de quem abre o ícone em Este Computador e de quem clica no aparelho na barra lateral
+pub fn abre_aparelho(path: &str) {
+    if crate::modo_foto() || path.is_empty() {
+        return;
+    }
+    let a = wz(&format!("\"{}\"", path));
+    unsafe {
+        ShellExecuteW(s().hwnd, PCWSTR::null(), w!("explorer.exe"), pc(&a), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
 fn start_async_tag_view(t: i32, is_refresh: bool) {
     let tag_snapshot = if t >= 0 && (t as usize) < tags::COUNT { tags::snapshot() } else { Vec::new() };
     let job = crate::listing::TagViewJob {
@@ -702,12 +713,7 @@ pub fn open(i: i32) {
     }
     let e = s().items[i as usize].clone();
     if aparelho(&e.path) {
-        if !crate::modo_foto() {
-            let a = wz(&format!("\"{}\"", e.path));
-            unsafe {
-                ShellExecuteW(s().hwnd, PCWSTR::null(), w!("explorer.exe"), pc(&a), PCWSTR::null(), SW_SHOWNORMAL);
-            }
-        }
+        abre_aparelho(&e.path);
         return;
     }
     if s().pick.on && !e.dir {
