@@ -6,7 +6,7 @@ use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Graphics::Gdi::*;
-use comum::windows::Win32::UI::HiDpi::GetDpiForWindow;
+use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
@@ -25,6 +25,25 @@ fn erf(x: f32) -> f32 {
     let t = 1.0 / (1.0 + 0.3275911 * x);
     let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * (-x * x).exp();
     s * y as f32
+}
+
+/// a escala em que a janela aparece na tela: o DPI do MONITOR dela. O GetDpiForWindow devolve o DPI da janela, e um app
+/// que não é DPI-aware reporta o do sistema mesmo num monitor a 150%: a sombra saía pequena ao lado da janela esticada
+/// (segundo monitor com escala diferente)
+fn escala_da_janela(h: HWND) -> f32 {
+    unsafe {
+        let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let (mut dx, mut dy) = (0u32, 0u32);
+        if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 {
+            return dx as f32 / 96.0;
+        }
+        let d = GetDpiForWindow(h) as f32 / 96.0;
+        if d > 0.0 {
+            d
+        } else {
+            1.0
+        }
+    }
 }
 
 pub struct Sombra {
@@ -153,10 +172,7 @@ impl Sombra {
                     return;
                 }
             }
-            let mut scale = GetDpiForWindow(o) as f32 / 96.0;
-            if scale <= 0.0 {
-                scale = 1.0;
-            }
+            let scale = escala_da_janela(o);
             let (m, mb) = ((64.0 * scale) as i32, (90.0 * scale) as i32);
             let r = RECT { left: vis.left - m, top: vis.top - m, right: vis.right + m, bottom: vis.bottom + mb };
             let size = SIZE { cx: r.right - r.left, cy: r.bottom - r.top };
